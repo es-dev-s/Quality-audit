@@ -1,0 +1,89 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id               String            @id @default(cuid())
+  name             String?
+  email            String            @unique
+  password         String
+  roleId           String
+  role             Role              @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  auditSubmissions AuditSubmission[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+}
+
+model Role {
+  id          String      @id @default(cuid())
+  name        String      @unique
+  slug        String      @unique
+  description String?
+  isSystem    Boolean     @default(false)
+  users       User[]
+  scopes      RoleScope[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model Scope {
+  id          String      @id @default(cuid())
+  name        String      @unique
+  slug        String      @unique
+  description String?
+  roles       RoleScope[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model RoleScope {
+  roleId     String
+  scopeId    String
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  scope      Scope    @relation(fields: [scopeId], references: [id], onDelete: Cascade)
+  assignedAt DateTime @default(now())
+
+  @@id([roleId, scopeId])
+}
+
+model AuditSubmission {
+  id             String   @id @default(cuid())
+  auditCode      String   @unique
+  submittedById  String
+  submittedBy    User     @relation(fields: [submittedById], references: [id], onDelete: Restrict)
+  agent          String
+  supervisor     String?
+  auditor        String?
+  type           String
+  businessType   String
+  callDate       String
+  auditDate      String
+  lob            String
+  sublob         String?
+  reason         String?
+  mobile         String?
+  response       String?
+  qualityPct     Int
+  finalPct       Int
+  grade          String
+  hasFatal       Boolean  @default(false)
+  fatalList      Json     @default("[]")
+  feedbackStatus String   @default("Pending")
+  totalScored    Float
+  totalMax       Float
+  scores         Json
+  catScores      Json
+  rows           Json
+  record         Json
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([agent])
+  @@index([lob])
+  @@index([grade])
+  @@index([createdAt])
+}

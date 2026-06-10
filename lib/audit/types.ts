@@ -1,0 +1,107 @@
+export type InteractionType = "Call" | "Chat";
+export type BusinessType = "Sales" | "Support";
+
+export type ScoringScheme =
+  | "Y/N/Fatal/NA"
+  | "Y/N/NA"
+  | "EE/ME/BE/NA"
+  | "Y/N-CMM";
+
+export type ScoreKey = "EE" | "ME" | "BE" | "Y" | "N" | "Fatal";
+
+export type ParamPoints = Partial<Record<ScoreKey, number>>;
+
+export type AuditParameter = {
+  id: string;
+  name: string;
+  max: number;
+  cat: string;
+  scoring: ScoringScheme;
+  /** Per-option points (spreadsheet rubric). Falls back to legacy formulas when omitted. */
+  points?: ParamPoints;
+  /** Selection values that trigger a scoring fatal (e.g. N, BE). */
+  fatalOn?: ScoreKey[];
+};
+
+export type AuditSection = {
+  id: string;
+  name: string;
+  isFatal: boolean;
+  params: AuditParameter[];
+};
+
+export type AuditTemplate = {
+  id: string;
+  name: string;
+  type: string;
+  lob: string;
+  description?: string;
+  isDefault: boolean;
+  sections: AuditSection[];
+};
+
+export type LOBConfig = {
+  name: string;
+  businessType: BusinessType;
+  sublobs: string[];
+  sublobReasons: Record<string, string[]>;
+  reasons?: string[];
+};
+
+export type InteractionConfig = {
+  agents: string[];
+  supervisors: string[];
+  auditors: string[];
+  lobs: LOBConfig[];
+};
+
+export type AuditFormData = {
+  agent: string;
+  supervisor: string;
+  auditor: string;
+  type: InteractionType;
+  businessType: BusinessType;
+  callDate: string;
+  auditDate: string;
+  lob: string;
+  sublob: string;
+  mobile: string;
+  reason: string;
+  response: string;
+};
+
+export type AuditRow = {
+  id: string;
+  cat: string;
+  name: string;
+  max: number;
+  sel: string;
+  score: number;
+  fatal: boolean;
+  isScoringFatal?: boolean;
+};
+
+export type CategoryScore = {
+  scored: number;
+  max: number;
+};
+
+export type AuditRecord = AuditFormData & {
+  id: string;
+  savedAt: string;
+  qualityPct: number;
+  finalPct: number;
+  grade: string;
+  gc: string;
+  qualityGrade: string;
+  qualityGc: string;
+  hasFatal: boolean;
+  fatalList: string[];
+  feedbackStatus: string;
+  totalScored: number;
+  totalMax: number;
+  catScores: Record<string, CategoryScore>;
+  rows: AuditRow[];
+};
+
+export type ScoresMap = Record<string, string>;
