@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { calculateResults } from "@/lib/audit/calculate-results";
-import { AUDITORS, DEFAULT_TEMPLATE } from "@/lib/audit/seed-data";
+import { AUDITORS } from "@/lib/audit/seed-data";
+import { getTemplateById } from "@/lib/actions/templates";
 import type { AuditFormData, ScoresMap } from "@/lib/audit/types";
 
 export async function getAuditors() {
@@ -21,10 +22,16 @@ export async function getAuditors() {
 
 export async function saveAuditSubmission(
   formData: AuditFormData,
-  scores: ScoresMap
+  scores: ScoresMap,
+  templateId: string
 ) {
   const session = await requireAuth();
-  const result = calculateResults(formData, scores, DEFAULT_TEMPLATE);
+  const template = await getTemplateById(templateId);
+  if (!template) {
+    return { error: "Audit template not found." };
+  }
+
+  const result = calculateResults(formData, scores, template);
 
   if (!result.ok) {
     return { error: result.error };
@@ -35,6 +42,7 @@ export async function saveAuditSubmission(
   await prisma.auditSubmission.create({
     data: {
       auditCode: record.id,
+      templateId: template.id,
       submittedById: session.user.id,
       agent: record.agent,
       supervisor: record.supervisor || null,
@@ -64,71 +72,115 @@ export async function saveAuditSubmission(
   });
 
   revalidatePath("/dashboard");
+  revalidatePath("/audit-logs");
   revalidatePath("/forms");
   revalidatePath("/forms/audit");
 
   return { success: true, record };
 }
 
-export async function getDashboardAuditData() {
-  await requireAuth();
+export type AuditLogEntry = {
+  id: string;
+  auditCode: string;
+  agent: string;
+  lob: string;
+  sublob: string | null;
+  reason: string | null;
+  type: string;
+  businessType: string;
+  callDate: string;
+  auditDate: string;
+  auditor: string | null;
+  qualityPct: number;
+  finalPct: number;
+  grade: string;
+  hasFatal: boolean;
+  submittedBy: string;
+  createdAt: string;
+};
 
-  const submissions = await prisma.auditSubmission.findMany({
+function mapAuditSubmission(
+  s: Awaited<ReturnType<typeof fetchRecentAuditSubmissions>>[number]
+): AuditLogEntry {
+  return {
+    id: s.id,
+    auditCode: s.auditCode,
+    agent: s.agent,
+    lob: s.lob,
+    sublob: s.sublob,
+    reason: s.reason,
+    type: s.type,
+    businessType: s.businessType,
+    callDate: s.callDate,
+    auditDate: s.auditDate,
+    auditor: s.auditor,
+    qualityPct: s.qualityPct,
+    finalPct: s.finalPct,
+    grade: s.grade,
+    hasFatal: s.hasFatal,
+    submittedBy: s.submittedBy.name ?? s.submittedBy.email,
+    createdAt: s.createdAt.toISOString(),
+  };
+}
+
+async function fetchRecentAuditSubmissions(take = 100) {
+  return prisma.auditSubmission.findMany({
     include: {
       submittedBy: { select: { name: true, email: true } },
     },
     orderBy: { createdAt: "desc" },
-    take: 100,
+    take,
   });
+}
 
-  const total = submissions.length;
-  const fatalCount = submissions.filter((s) => s.hasFatal).length;
-  const avgScore =
-    total > 0
-      ? Math.round(
-          submissions.reduce((sum, s) => sum + s.finalPct, 0) / total
-        )
-      : 0;
+export async function getAuditLogs(limit = 100) {
+  await requireAuth();
 
-  const gradeCounts = submissions.reduce<Record<string, number>>((acc, s) => {
-    acc[s.grade] = (acc[s.grade] ?? 0) + 1;
-    return acc;
-  }, {});
-
-  const agentCounts = submissions.reduce<Record<string, number>>((acc, s) => {
-    acc[s.agent] = (acc[s.agent] ?? 0) + 1;
-    return acc;
-  }, {});
-
-  const topAgents = Object.entries(agentCounts)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 5);
+  const submissions = await fetchRecentAuditSubmissions(limit);
 
   return {
-    total,
-    fatalCount,
-    avgScore,
-    gradeCounts,
-    topAgents,
-    submissions: submissions.map((s) => ({
+    total: submissions.length,
+    submissions: submissions.map(mapAuditSubmission),
+  };
+}
+
+async function fetchDashboardAuditRecords() {
+  return prisma.auditSubmission.findMany({
+    select: {
+      id: true,
+      agent: true,
+      supervisor: true,
+      auditor: true,
+      lob: true,
+      type: true,
+      callDate: true,
+      qualityPct: true,
+      finalPct: true,
+      hasFatal: true,
+    },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+export async function getDashboardAuditData() {
+  await requireAuth();
+
+  const submissions = await fetchDashboardAuditRecords();
+
+  return {
+    records: submissions.map((s) => ({
       id: s.id,
-      auditCode: s.auditCode,
       agent: s.agent,
-      lob: s.lob,
-      sublob: s.sublob,
-      reason: s.reason,
-      type: s.type,
-      businessType: s.businessType,
-      callDate: s.callDate,
-      auditDate: s.auditDate,
+      supervisor: s.supervisor,
       auditor: s.auditor,
+      lob: s.lob,
+      type: s.type,
+      callDate: s.callDate,
       qualityPct: s.qualityPct,
       finalPct: s.finalPct,
-      grade: s.grade,
       hasFatal: s.hasFatal,
-      submittedBy: s.submittedBy.name ?? s.submittedBy.email,
-      createdAt: s.createdAt.toISOString(),
     })),
+    fetchedAt: new Date().toISOString(),
   };
 }
 
@@ -136,8 +188,13 @@ export type DashboardAuditData = Awaited<ReturnType<typeof getDashboardAuditData
 
 export async function previewAuditScore(
   formData: AuditFormData,
-  scores: ScoresMap
+  scores: ScoresMap,
+  templateId: string
 ) {
   await requireAuth();
-  return calculateResults(formData, scores, DEFAULT_TEMPLATE);
+  const template = await getTemplateById(templateId);
+  if (!template) {
+    return { ok: false as const, error: "Audit template not found." };
+  }
+  return calculateResults(formData, scores, template);
 }

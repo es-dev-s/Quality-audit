@@ -8,16 +8,20 @@ import {
   FileText,
   LayoutDashboard,
   PhoneCall,
+  Plus,
+  ScrollText,
   Settings,
   Shield,
+  Upload,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { isSuperAdmin } from "@/lib/rbac";
 import { useDashboardShell } from "@/components/dashboard/shell";
-import { DEFAULT_TEMPLATE } from "@/lib/audit/seed-data";
 
 const mainNav = [
   { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { title: "Audit Logs", href: "/audit-logs", icon: ScrollText },
+  { title: "Import", href: "/import", icon: Upload },
   { title: "Analytics", href: "/analytics", icon: BarChart3 },
   { title: "Reports", href: "/reports", icon: FileText },
   { title: "Settings", href: "/settings", icon: Settings },
@@ -27,7 +31,7 @@ const formNav = [
   {
     title: "Audit Form",
     href: "/forms/audit",
-    meta: DEFAULT_TEMPLATE.name,
+    meta: "Score an interaction",
     icon: PhoneCall,
   },
 ];
@@ -185,6 +189,27 @@ export function DashboardSidebar() {
                       onNavigate={closeMobile}
                     />
                   ))}
+                  {showAdmin && (
+                    <Link
+                      href="/forms/templates?new=1"
+                      onClick={closeMobile}
+                      className={cn(
+                        "forms-nav-create",
+                        pathname.startsWith("/forms/templates") &&
+                          "forms-nav-create--active"
+                      )}
+                    >
+                      <Plus size={15} aria-hidden />
+                      <span className="forms-nav-create__text">
+                        <span className="forms-nav-create__label">
+                          Create template
+                        </span>
+                        <span className="forms-nav-create__meta">
+                          Build & assign to roles
+                        </span>
+                      </span>
+                    </Link>
+                  )}
                 </div>
               )}
             </div>

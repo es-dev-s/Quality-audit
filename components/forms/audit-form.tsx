@@ -9,13 +9,13 @@ import { saveAuditSubmission } from "@/lib/actions/audit";
 import { calculateResults } from "@/lib/audit/calculate-results";
 import { getScoringOptions } from "@/lib/audit/scoring-options";
 import { getEffectiveScore } from "@/lib/audit/score-state";
+import { isInteractionDetailsComplete } from "@/lib/audit/validate-interaction-details";
 import { getScoreTone, toneClass } from "@/lib/audit/score-visual";
-import {
-  DEFAULT_INTERACTION_CONFIG,
-  DEFAULT_TEMPLATE,
-} from "@/lib/audit/seed-data";
+import { rememberActiveTemplate } from "@/lib/actions/templates";
+import { DEFAULT_INTERACTION_CONFIG } from "@/lib/audit/seed-data";
 import type {
   AuditFormData,
+  AuditTemplate,
   BusinessType,
   InteractionType,
   ScoresMap,
@@ -46,9 +46,11 @@ function createInitialFormData(): AuditFormData {
 
 type AuditFormProps = {
   auditors: string[];
+  template: AuditTemplate;
+  templates?: AuditTemplate[];
 };
 
-export function AuditForm({ auditors }: AuditFormProps) {
+export function AuditForm({ auditors, template, templates = [] }: AuditFormProps) {
   const router = useRouter();
   const { toast } = useToast();
   const [pending, startTransition] = useTransition();
@@ -61,9 +63,12 @@ export function AuditForm({ auditors }: AuditFormProps) {
       setFormData((prev) => ({ ...prev, auditor: auditors[0] }));
     }
   }, [auditors, formData.auditor]);
+
+  useEffect(() => {
+    void rememberActiveTemplate(template.id);
+  }, [template.id]);
   const [scores, setScores] = useState<ScoresMap>({});
   const config = DEFAULT_INTERACTION_CONFIG;
-  const template = DEFAULT_TEMPLATE;
 
   const selectableLOBs = useMemo(
     () =>
@@ -104,15 +109,22 @@ export function AuditForm({ auditors }: AuditFormProps) {
   };
 
   const handleSubLOB = (sublob: string) => {
-    updateForm({ sublob });
+    updateForm({ sublob, reason: "" });
   };
 
   const handleScore = (paramId: string, value: string) => {
+    if (!isInteractionDetailsComplete(formData)) return;
     setScores((prev) => ({ ...prev, [paramId]: value }));
   };
 
   const handleResetScores = () => {
     setScores({});
+  };
+
+  const handleTemplateChange = (templateId: string) => {
+    if (templateId === template.id) return;
+    setScores({});
+    router.push(`/forms/audit/${templateId}`);
   };
 
   const handleCalculate = () => {
@@ -137,7 +149,7 @@ export function AuditForm({ auditors }: AuditFormProps) {
         return;
       }
 
-      const res = await saveAuditSubmission(formData, scores);
+      const res = await saveAuditSubmission(formData, scores, template.id);
       if ("error" in res && res.error) {
         toast(res.error, "error");
         return;
@@ -153,7 +165,10 @@ export function AuditForm({ auditors }: AuditFormProps) {
     () =>
       template.sections
         .filter((s) => !s.isFatal)
-        .reduce((n, s) => n + s.params.length, 0),
+        .reduce(
+          (n, s) => n + s.params.filter((p) => p.scoring !== "Y/N-CMM").length,
+          0
+        ),
     [template.sections]
   );
 
@@ -162,6 +177,7 @@ export function AuditForm({ auditors }: AuditFormProps) {
     for (const sec of template.sections) {
       if (sec.isFatal) continue;
       for (const param of sec.params) {
+        if (param.scoring === "Y/N-CMM") continue;
         const val = getEffectiveScore(scores, param.id, false);
         if (val !== "NA") count++;
       }
@@ -169,7 +185,7 @@ export function AuditForm({ auditors }: AuditFormProps) {
     return count;
   }, [scores, template.sections]);
 
-  const canCalculate = Boolean(formData.agent && formData.lob);
+  const canCalculate = isInteractionDetailsComplete(formData);
 
   const liveResult = useMemo(() => {
     if (!canCalculate) return null;
@@ -183,10 +199,32 @@ export function AuditForm({ auditors }: AuditFormProps) {
         <div className="audit-form-page__inner">
       <header className="audit-form__toolbar">
         <div className="audit-form__toolbar-left">
-          <p className="audit-form__toolbar-hint">
-            Active template:{" "}
-            <strong className="audit-form__toolbar-template">{template.name}</strong>
-            <span className="audit-form__toolbar-sep">·</span>
+          {templates.length > 1 ? (
+            <div className="audit-form__template-switch">
+              <Label htmlFor="audit-template-select" className="audit-form__template-label">
+                Template
+              </Label>
+              <Select
+                id="audit-template-select"
+                className="audit-form__template-select"
+                value={template.id}
+                disabled={pending}
+                onChange={(e) => handleTemplateChange(e.target.value)}
+              >
+                {templates.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : (
+            <p className="audit-form__toolbar-hint">
+              Active template:{" "}
+              <strong className="audit-form__toolbar-template">{template.name}</strong>
+            </p>
+          )}
+          <p className="audit-form__toolbar-hint audit-form__toolbar-hint--sub">
             Carefully select all parameters to generate a quality score.
           </p>
         </div>
@@ -194,10 +232,15 @@ export function AuditForm({ auditors }: AuditFormProps) {
           <Button variant="ghost" size="sm" onClick={handleResetScores}>
             Reset
           </Button>
-          <Button variant="secondary" size="sm" onClick={handleCalculate}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={handleCalculate}
+            disabled={!canCalculate}
+          >
             Calculate Score
           </Button>
-          <Button size="sm" onClick={handleSave} disabled={pending}>
+          <Button size="sm" onClick={handleSave} disabled={pending || !canCalculate}>
             {pending ? "Saving…" : "Save to History"}
           </Button>
         </div>
@@ -229,6 +272,7 @@ export function AuditForm({ auditors }: AuditFormProps) {
                     id="agent"
                     className="audit-control"
                     value={formData.agent}
+                    required
                     onChange={(e) => updateForm({ agent: e.target.value })}
                   >
                     <option value="">Select Agent</option>
@@ -241,11 +285,14 @@ export function AuditForm({ auditors }: AuditFormProps) {
                 </Field>
 
                 <Field className="audit-field">
-                  <Label htmlFor="supervisor">Supervisor Name</Label>
+                  <Label htmlFor="supervisor">
+                    Supervisor Name <span className="audit-required">*</span>
+                  </Label>
                   <Select
                     id="supervisor"
                     className="audit-control"
                     value={formData.supervisor}
+                    required
                     onChange={(e) =>
                       updateForm({ supervisor: e.target.value })
                     }
@@ -260,7 +307,9 @@ export function AuditForm({ auditors }: AuditFormProps) {
                 </Field>
 
                 <Field className="audit-field">
-                  <Label>Interaction Type</Label>
+                  <Label>
+                    Interaction Type <span className="audit-required">*</span>
+                  </Label>
                   <div className="audit-segment">
                     {(["Call", "Chat"] as InteractionType[]).map((t) => (
                       <button
@@ -279,7 +328,9 @@ export function AuditForm({ auditors }: AuditFormProps) {
                 </Field>
 
                 <Field className="audit-field">
-                  <Label>Type (Sales/Support)</Label>
+                  <Label>
+                    Type (Sales/Support) <span className="audit-required">*</span>
+                  </Label>
                   <div className="audit-segment">
                     {(["Sales", "Support"] as BusinessType[]).map((t) => (
                       <button
@@ -299,33 +350,42 @@ export function AuditForm({ auditors }: AuditFormProps) {
                 </Field>
 
                 <Field className="audit-field">
-                  <Label htmlFor="callDate">Call Date</Label>
+                  <Label htmlFor="callDate">
+                    Call Date <span className="audit-required">*</span>
+                  </Label>
                   <Input
                     id="callDate"
                     className="audit-control"
                     type="date"
                     value={formData.callDate}
+                    required
                     onChange={(e) => updateForm({ callDate: e.target.value })}
                   />
                 </Field>
 
                 <Field className="audit-field">
-                  <Label htmlFor="auditDate">Audit Date</Label>
+                  <Label htmlFor="auditDate">
+                    Audit Date <span className="audit-required">*</span>
+                  </Label>
                   <Input
                     id="auditDate"
                     className="audit-control"
                     type="date"
                     value={formData.auditDate}
+                    required
                     onChange={(e) => updateForm({ auditDate: e.target.value })}
                   />
                 </Field>
 
                 <Field className="audit-field">
-                  <Label htmlFor="auditor">Quality Auditor</Label>
+                  <Label htmlFor="auditor">
+                    Quality Auditor <span className="audit-required">*</span>
+                  </Label>
                   <Select
                     id="auditor"
                     className="audit-control"
                     value={formData.auditor}
+                    required
                     onChange={(e) => updateForm({ auditor: e.target.value })}
                   >
                     <option value="">Select Auditor</option>
@@ -345,6 +405,7 @@ export function AuditForm({ auditors }: AuditFormProps) {
                     id="lob"
                     className="audit-control"
                     value={formData.lob}
+                    required
                     onChange={(e) => handleLOB(e.target.value)}
                   >
                     <option value="">Select LOB</option>
@@ -360,12 +421,15 @@ export function AuditForm({ auditors }: AuditFormProps) {
                 </Field>
 
                 <Field className="audit-field">
-                  <Label htmlFor="sublob">Sub-LOB</Label>
+                  <Label htmlFor="sublob">
+                    Sub-LOB <span className="audit-required">*</span>
+                  </Label>
                   <Select
                     id="sublob"
                     className="audit-control"
                     value={formData.sublob}
                     disabled={!formData.lob}
+                    required
                     onChange={(e) => handleSubLOB(e.target.value)}
                   >
                     <option value="">Select Sub-LOB</option>
@@ -378,23 +442,29 @@ export function AuditForm({ auditors }: AuditFormProps) {
                 </Field>
 
                 <Field className="audit-field audit-field--wide">
-                  <Label htmlFor="mobile">Mobile Number</Label>
+                  <Label htmlFor="mobile">
+                    Mobile Number <span className="audit-required">*</span>
+                  </Label>
                   <Input
                     id="mobile"
                     className="audit-control"
                     placeholder="Phone number or CRM URL"
                     value={formData.mobile}
+                    required
                     onChange={(e) => updateForm({ mobile: e.target.value })}
                   />
                 </Field>
 
                 <Field className="audit-field">
-                  <Label htmlFor="reason">Reason for Call</Label>
+                  <Label htmlFor="reason">
+                    Reason for Call <span className="audit-required">*</span>
+                  </Label>
                   <Select
                     id="reason"
                     className="audit-control"
                     value={formData.reason}
                     disabled={!formData.sublob}
+                    required
                     onChange={(e) => updateForm({ reason: e.target.value })}
                   >
                     <option value="">Select Reason</option>
@@ -407,19 +477,31 @@ export function AuditForm({ auditors }: AuditFormProps) {
                 </Field>
 
                 <Field className="audit-field audit-field--span">
-                  <Label htmlFor="response">Agent&apos;s Response</Label>
+                  <Label htmlFor="response">
+                    Agent&apos;s Response <span className="audit-required">*</span>
+                  </Label>
                   <textarea
                     id="response"
                     className="audit-control audit-textarea"
                     rows={2}
                     placeholder="Briefly describe the outcome..."
                     value={formData.response}
+                    required
                     onChange={(e) => updateForm({ response: e.target.value })}
                   />
                 </Field>
               </div>
             </div>
           </section>
+
+          {!canCalculate && (
+            <div className="audit-form__alert" role="status">
+              <p>
+                Complete all required Interaction Details fields above before
+                scoring parameters below.
+              </p>
+            </div>
+          )}
 
           {template.sections.map((section, index) => {
             const sectionMax = section.params.reduce((sum, p) => sum + p.max, 0);
@@ -436,7 +518,8 @@ export function AuditForm({ auditors }: AuditFormProps) {
                 key={section.id}
                 className={cn(
                   "audit-panel",
-                  sectionRated > 0 && "audit-panel--rated"
+                  sectionRated > 0 && "audit-panel--rated",
+                  !canCalculate && "audit-panel--locked"
                 )}
               >
                 <header className="audit-panel__head">
@@ -449,6 +532,10 @@ export function AuditForm({ auditors }: AuditFormProps) {
                       {section.isFatal ? (
                         <span className="audit-panel__tag audit-panel__tag--fatal">
                           Fatal
+                        </span>
+                      ) : section.params.every((p) => p.scoring === "Y/N-CMM") ? (
+                        <span className="audit-panel__tag">
+                          No score impact
                         </span>
                       ) : (
                         <span className="audit-panel__tag">
@@ -465,11 +552,10 @@ export function AuditForm({ auditors }: AuditFormProps) {
                     <span>Score</span>
                   </div>
                   {section.params.map((param) => {
-                    const options = getScoringOptions(
-                      param.scoring,
-                      param.max,
-                      param
-                    );
+                    const options = getScoringOptions(param.scoring, param.max, {
+                      points: param.points,
+                      fatalOptionLabel: param.fatalOptionLabel,
+                    });
                     const current = getEffectiveScore(
                       scores,
                       param.id,
@@ -514,6 +600,7 @@ export function AuditForm({ auditors }: AuditFormProps) {
                               toneClass(tone, "audit-control")
                             )}
                             value={current}
+                            disabled={!canCalculate}
                             onChange={(e) =>
                               handleScore(param.id, e.target.value)
                             }
@@ -534,7 +621,7 @@ export function AuditForm({ auditors }: AuditFormProps) {
           })}
 
           <div className="audit-form__footer">
-            <Button size="md" onClick={handleCalculate}>
+            <Button size="md" onClick={handleCalculate} disabled={!canCalculate}>
               Generate Quality Output
             </Button>
           </div>

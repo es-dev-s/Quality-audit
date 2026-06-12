@@ -7,27 +7,29 @@ datasource db {
 }
 
 model User {
-  id               String            @id @default(cuid())
-  name             String?
-  email            String            @unique
-  password         String
-  roleId           String
-  role             Role              @relation(fields: [roleId], references: [id], onDelete: Restrict)
-  auditSubmissions AuditSubmission[]
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
+  id                 String                  @id @default(cuid())
+  name               String?
+  email              String                  @unique
+  password           String
+  roleId             String
+  role               Role                    @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  auditSubmissions   AuditSubmission[]
+  templatePreference UserTemplatePreference?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
 }
 
 model Role {
-  id          String      @id @default(cuid())
-  name        String      @unique
-  slug        String      @unique
+  id          String             @id @default(cuid())
+  name        String             @unique
+  slug        String             @unique
   description String?
-  isSystem    Boolean     @default(false)
+  isSystem    Boolean            @default(false)
   users       User[]
   scopes      RoleScope[]
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  templates   RoleFormTemplate[]
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
 }
 
 model Scope {
@@ -50,11 +52,52 @@ model RoleScope {
   @@id([roleId, scopeId])
 }
 
+model FormTemplate {
+  id          String   @id
+  name        String
+  type        String
+  lob         String   @default("")
+  description String   @default("")
+  isDefault   Boolean  @default(false) @map("is_default")
+  sections    Json
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  preferences UserTemplatePreference[]
+  submissions AuditSubmission[]
+  roles       RoleFormTemplate[]
+
+  @@map("form_templates")
+}
+
+model RoleFormTemplate {
+  roleId     String       @map("role_id")
+  templateId String       @map("template_id")
+  role       Role         @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  template   FormTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  assignedAt DateTime     @default(now()) @map("assigned_at")
+
+  @@id([roleId, templateId])
+  @@map("role_form_templates")
+}
+
+model UserTemplatePreference {
+  userId           String       @id @map("user_id")
+  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeTemplateId String       @map("active_template_id")
+  activeTemplate   FormTemplate @relation(fields: [activeTemplateId], references: [id], onDelete: Restrict)
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+
+  @@map("user_template_preferences")
+}
+
 model AuditSubmission {
-  id             String   @id @default(cuid())
-  auditCode      String   @unique
+  id             String        @id @default(cuid())
+  auditCode      String        @unique
+  templateId     String?       @map("template_id")
+  template       FormTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
   submittedById  String
-  submittedBy    User     @relation(fields: [submittedById], references: [id], onDelete: Restrict)
+  submittedBy    User          @relation(fields: [submittedById], references: [id], onDelete: Restrict)
   agent          String
   supervisor     String?
   auditor        String?

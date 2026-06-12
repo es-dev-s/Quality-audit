@@ -9,7 +9,7 @@ export default async function DashboardPage() {
   return (
     <PageFrame
       title="Dashboard"
-      description="Overview and key metrics from saved audits"
+      description="Quality performance overview with trends, distribution, and audit targets"
     >
       <div className="dash-header-actions">
         <Link href="/forms/audit" className="ui-btn ui-btn--primary ui-btn--sm">

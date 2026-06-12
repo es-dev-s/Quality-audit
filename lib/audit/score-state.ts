@@ -1,6 +1,19 @@
-import type { AuditTemplate, ScoresMap } from "@/lib/audit/types";
+import type {
+  AuditParameter,
+  AuditSection,
+  AuditTemplate,
+  ScoresMap,
+} from "@/lib/audit/types";
 
-/** CMM fatal params default to Y (compliance) per form_readme §4.5 */
+export function isScoreAffectingParam(param: AuditParameter): boolean {
+  return param.scoring !== "Y/N-CMM";
+}
+
+export function isScoreAffectingSection(section: AuditSection): boolean {
+  return section.params.some(isScoreAffectingParam);
+}
+
+/** Fatal section params default to Y (compliance) when unrated. */
 export function buildDefaultScores(template: AuditTemplate): ScoresMap {
   const scores: ScoresMap = {};
   for (const sec of template.sections) {

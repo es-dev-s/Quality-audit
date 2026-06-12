@@ -8,11 +8,21 @@ export type ScoreOption = {
 export function getScoringOptions(
   scoring: ScoringScheme,
   max: number,
-  param?: Pick<AuditParameter, "points">
+  param?: Pick<AuditParameter, "points" | "fatalOptionLabel">
 ): ScoreOption[] {
   const pts = param?.points;
+  const fatalLabel = param?.fatalOptionLabel ?? "FATAL-0";
 
   switch (scoring) {
+    case "Y/Fatal/NA":
+      return [
+        {
+          label: `Y — ${pts?.Y ?? max}`,
+          value: String(pts?.Y ?? max),
+        },
+        { label: fatalLabel, value: "Fatal" },
+        { label: "N/A", value: "NA" },
+      ];
     case "Y/N/Fatal/NA":
       return [
         {

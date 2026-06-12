@@ -3,6 +3,7 @@ export type BusinessType = "Sales" | "Support";
 
 export type ScoringScheme =
   | "Y/N/Fatal/NA"
+  | "Y/Fatal/NA"
   | "Y/N/NA"
   | "EE/ME/BE/NA"
   | "Y/N-CMM";
@@ -21,6 +22,8 @@ export type AuditParameter = {
   points?: ParamPoints;
   /** Selection values that trigger a scoring fatal (e.g. N, BE). */
   fatalOn?: ScoreKey[];
+  /** Label for the fatal dropdown option (Y/Fatal/NA scheme). */
+  fatalOptionLabel?: string;
 };
 
 export type AuditSection = {

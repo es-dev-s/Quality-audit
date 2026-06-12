@@ -7,6 +7,7 @@ import type {
   ScoresMap,
 } from "@/lib/audit/types";
 import { isScoringFatal, resolveParamScore } from "@/lib/audit/resolve-score";
+import { validateInteractionDetails } from "@/lib/audit/validate-interaction-details";
 
 function computeGrades(qualityPct: number, hasFatal: boolean) {
   const grade = hasFatal
@@ -44,8 +45,9 @@ export function calculateResults(
   if (!template) {
     return { ok: false, error: "No audit template loaded." };
   }
-  if (!formData.agent || !formData.lob) {
-    return { ok: false, error: "Please fill in Agent and LOB details." };
+  const interactionError = validateInteractionDetails(formData);
+  if (interactionError) {
+    return { ok: false, error: interactionError };
   }
 
   let totalScored = 0;
@@ -57,6 +59,8 @@ export function calculateResults(
 
   for (const sec of template.sections) {
     for (const param of sec.params) {
+      if (param.scoring === "Y/N-CMM") continue;
+
       const raw = scores[param.id];
       const val =
         raw !== undefined && raw !== ""
